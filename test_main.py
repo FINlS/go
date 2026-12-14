@@ -59,15 +59,17 @@ class TestMain(unittest.TestCase):
         self.assertEqual(calls, [False])
 
     def test_missing_tkinter_prints_message(self):
-        with patch.dict(sys.modules, {"go_gui": None}):
+        with patch.dict(sys.modules, {"tkinter": None}):
+            sys.modules.pop("go_gui", None)
             code, text = run_main([])
         self.assertEqual(code, 1)
         self.assertIn("tkinter", text)
         self.assertNotIn("Traceback", text)
 
     def test_missing_tkinter_in_debug_mode_raises(self):
-        with patch.dict(sys.modules, {"go_gui": None}):
-            with self.assertRaises(ImportError):
+        with patch.dict(sys.modules, {"tkinter": None}):
+            sys.modules.pop("go_gui", None)
+            with self.assertRaisesRegex(ModuleNotFoundError, "tkinter"):
                 run_main(["--debug"])
 
 

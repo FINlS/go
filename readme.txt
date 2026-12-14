@@ -65,8 +65,8 @@ go_logic <- go_storage, go_gui использует go_logic, go_ai, go_storage.
     python -m unittest                   запуск всех тестов (62 теста)
 
 Покрытие по строкам (без go_gui.py и самих тестов):
-    python -m coverage run --omit="go_gui.py,test_*.py" -m unittest
-    python -m coverage report
+    python -m coverage run --source=. --omit="go_gui.py,test_*.py" -m unittest discover
+    python -m coverage report -m
 Модуль coverage ставится командой: pip install coverage.
 По моему замеру покрытие модулей логики, ИИ, хранения, пакетного режима и
-main.py - около 98%.
+main.py - около 99%.
