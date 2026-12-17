@@ -1,7 +1,7 @@
 import unittest
 
 from go_logic import (BLACK, EMPTY, KOMI, WHITE, Game, GoError, apply_move,
-                      coord_name, copy_board, count_score, find_group, neighbors)
+                      HANDICAP_KOMI, coord_name, copy_board, count_score, find_group, neighbors)
 
 
 def make_game(black, white, size=9):
@@ -170,6 +170,80 @@ class TestGame(unittest.TestCase):
         text = Game(9, "Аня", "Боря").result_text()
         self.assertIn("Боря", text)
         self.assertIn("белые", text)
+
+
+class TestGameOptions(unittest.TestCase):
+    def test_handicap_setup_for_each_size_and_count(self):
+        for size in (9, 13, 19):
+            for count in range(2, 10):
+                for color, opponent in ((BLACK, WHITE), (WHITE, BLACK)):
+                    with self.subTest(size=size, count=count, color=color):
+                        game = Game(size, handicap=count, handicap_color=color)
+                        self.assertEqual(sum(row.count(color) for row in game.board), count)
+                        self.assertFalse(any(opponent in row for row in game.board))
+                        self.assertEqual(game.turn, opponent)
+                        self.assertEqual(game.score()[opponent], HANDICAP_KOMI)
+                        self.assertEqual(game.board[size // 2][size // 2], color if count in (5, 7, 9) else EMPTY)
+                        self.assertFalse(game.undo())
+
+    def test_handicap_color_is_ignored_without_handicap(self):
+        game = Game(9, handicap_color=WHITE)
+        self.assertEqual(game.turn, BLACK)
+        self.assertEqual(game.score(), {BLACK: 0, WHITE: KOMI})
+
+    def test_invalid_options(self):
+        with self.assertRaises(GoError):
+            Game(9, handicap=1)
+        with self.assertRaises(GoError):
+            Game(9, handicap=2, handicap_color=EMPTY)
+        with self.assertRaises(GoError):
+            Game(9, time_limit=-1)
+
+    def test_clock_switches_and_timeout_overrides_score(self):
+        game = Game(9, time_limit=10)
+        self.assertFalse(game.elapse(3))
+        game.play(0, 0)
+        self.assertFalse(game.elapse(2))
+        self.assertEqual(game.remaining, {BLACK: 7, WHITE: 8})
+        game.pass_turn()
+        self.assertGreater(game.score()[BLACK], game.score()[WHITE])
+        self.assertTrue(game.elapse(7))
+        self.assertEqual(game.winner(), (WHITE, None))
+        self.assertIn("Время истекло", game.log[-1])
+        self.assertFalse(game.elapse(1))
+        self.assertTrue(game.undo())
+        self.assertEqual(game.remaining, {BLACK: 7, WHITE: 8})
+        self.assertTrue(game.redo())
+        self.assertTrue(game.finished)
+
+    def test_history_restores_ko_capture_and_log(self):
+        game = make_game([(1, 0), (0, 1), (1, 2)], [(1, 1), (2, 0), (3, 1), (2, 2)])
+        initial = game.snapshot()
+        game.play(2, 1)
+        captured = game.snapshot()
+        self.assertEqual(game.captured[BLACK], 1)
+        self.assertTrue(game.undo())
+        self.assertEqual(game.snapshot(), initial)
+        self.assertTrue(game.redo())
+        self.assertEqual(game.snapshot(), captured)
+        with self.assertRaisesRegex(GoError, "правило ко"):
+            game.play(1, 1)
+
+    def test_undo_finishing_pass_and_branch_clears_redo(self):
+        game = Game(9)
+        game.pass_turn()
+        game.pass_turn()
+        self.assertTrue(game.finished)
+        self.assertTrue(game.undo())
+        self.assertFalse(game.finished)
+        self.assertEqual(game.passes, 1)
+        self.assertEqual(len(game.log), 1)
+        self.assertTrue(game.redo())
+        self.assertTrue(game.finished)
+        game.undo()
+        game.play(0, 0)
+        self.assertFalse(game.redo())
+        self.assertEqual(game.passes, 0)
 
 
 if __name__ == "__main__":

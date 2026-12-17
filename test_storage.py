@@ -1,9 +1,10 @@
+import json
 import os
 import tempfile
 import unittest
 
-from go_logic import Game
-from go_storage import load_records, save_log, save_record, top_records
+from go_logic import BLACK, WHITE, Game, GoError
+from go_storage import load_game, load_records, save_game, save_log, save_record, top_records
 
 
 class TestRecords(unittest.TestCase):
@@ -63,6 +64,74 @@ class TestLog(unittest.TestCase):
                 text = f.read()
         self.assertIn("поле 9x9", text)
         self.assertIn("1. Аня (чёрные): D4", text)
+
+
+class TestSavedGame(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = os.path.join(folder.name, "game.json")
+
+    def test_round_trip_preserves_clocks_handicap_and_history(self):
+        game = Game(13, "Аня", "Бот", handicap=3, time_limit=60)
+        game.elapse(2.5)
+        game.play(0, 0)
+        game.elapse(4)
+        game.pass_turn()
+        final = game.snapshot()
+        game.undo()
+        save_game(self.path, game, "hard", True)
+
+        loaded, mode, record_saved = load_game(self.path)
+        self.assertEqual((mode, record_saved, loaded.handicap), ("hard", True, 3))
+        self.assertEqual(loaded.names, game.names)
+        self.assertEqual(loaded.snapshot(), game.snapshot())
+        self.assertEqual(loaded.past, game.past)
+        self.assertTrue(loaded.redo())
+        self.assertEqual(loaded.snapshot(), final)
+        self.assertTrue(loaded.undo())
+        self.assertTrue(loaded.undo())
+        self.assertEqual(loaded.turn, WHITE)
+        self.assertEqual(loaded.remaining[WHITE], 57.5)
+
+    def test_round_trip_finished_timeout(self):
+        game = Game(9, time_limit=30)
+        game.elapse(30)
+        save_game(self.path, game)
+        loaded, mode, record_saved = load_game(self.path)
+        self.assertTrue(loaded.finished)
+        self.assertEqual(loaded.winner(), (WHITE, None))
+        self.assertEqual((mode, record_saved), ("hot", False))
+
+    def test_round_trip_white_handicap(self):
+        game = Game(9, handicap=3, handicap_color=WHITE)
+        save_game(self.path, game)
+        loaded, _, _ = load_game(self.path)
+        self.assertEqual(loaded.handicap_color, WHITE)
+        self.assertEqual(loaded.turn, BLACK)
+        self.assertEqual(loaded.score(), game.score())
+
+    def test_older_save_defaults_to_black_handicap(self):
+        game = Game(9, handicap=3)
+        save_game(self.path, game)
+        with open(self.path, encoding="utf-8") as f:
+            data = json.load(f)
+        del data["handicap_color"]
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        loaded, _, _ = load_game(self.path)
+        self.assertEqual(loaded.handicap_color, BLACK)
+        self.assertEqual(loaded.score(), game.score())
+
+    def test_invalid_save_is_rejected(self):
+        save_game(self.path, Game(9))
+        with open(self.path, encoding="utf-8") as f:
+            data = json.load(f)
+        data["state"]["board"][0][0] = 99
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        with self.assertRaisesRegex(GoError, "недопустимый файл"):
+            load_game(self.path)
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ MAX_MOVES = 1000
 
 
 def play_ai_game(size, black_level, white_level):
-    game = Game(size, "Компьютер " + black_level, "Компьютер " + white_level)
+    game = Game(size, "Компьютер " + black_level, "Компьютер " + white_level, history=False)
     levels = {BLACK: black_level, WHITE: white_level}
     count = 0
     while not game.finished and count < MAX_MOVES:
